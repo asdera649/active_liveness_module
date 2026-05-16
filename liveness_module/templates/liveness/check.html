@@ -1,0 +1,786 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Проверка живости</title>
+<style>
+  /* ── Tokens ───────────────────────────────────────────────────────────── */
+  :root {
+    --bg:         #0a0d12;
+    --panel:      #111520;
+    --border:     #1e2535;
+    --text:       #c8d0e0;
+    --muted:      #4a5568;
+    --accent:     #2d7cf6;
+    --accent2:    #00e5b0;
+    --warn:       #f6a623;
+    --danger:     #e8375b;
+    --success:    #00c67a;
+    --font-mono:  'JetBrains Mono', 'Fira Code', monospace;
+    --font-ui:    'DM Sans', 'Segoe UI', sans-serif;
+    --radius:     12px;
+    --radius-sm:  6px;
+    --transition: 0.25s cubic-bezier(0.4,0,0.2,1);
+  }
+
+  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: var(--font-ui);
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    overflow: hidden;
+  }
+
+  /* subtle grid bg */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(45,124,246,.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(45,124,246,.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ── Layout ───────────────────────────────────────────────────────────── */
+  .container {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 740px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .header-icon {
+    width: 36px; height: 36px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+    flex-shrink: 0;
+  }
+
+  .header h1 {
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.3px;
+  }
+
+  .header p {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 2px;
+    font-family: var(--font-mono);
+  }
+
+  /* ── Status badge ─────────────────────────────────────────────────────── */
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+
+  .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    flex-shrink: 0;
+    transition: background var(--transition);
+  }
+  .dot.connecting { background: var(--warn); animation: pulse 1.2s infinite; }
+  .dot.active     { background: var(--accent2); }
+  .dot.done       { background: var(--success); }
+  .dot.error      { background: var(--danger); }
+
+  @keyframes pulse {
+    0%,100% { opacity: 1; }
+    50%      { opacity: 0.3; }
+  }
+
+  /* ── Video wrapper ────────────────────────────────────────────────────── */
+  .video-wrapper {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4/3;
+    background: #060810;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  video {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    display: block;
+    transform: scaleX(-1); /* mirror for user comfort */
+  }
+
+  /* overlay canvas sits on top of video — SAME mirror transform */
+  #overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    transform: scaleX(-1);
+  }
+
+  /* HUD elements that should NOT be mirrored */
+  .hud {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  /* ── Instruction panel ────────────────────────────────────────────────── */
+  .instruction-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px 18px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    min-height: 70px;
+    transition: border-color var(--transition);
+  }
+
+  .instruction-card.active { border-color: var(--accent); }
+  .instruction-card.success { border-color: var(--success); }
+  .instruction-card.fail    { border-color: var(--danger); }
+
+  .step-badge {
+    width: 32px; height: 32px; flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--border);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--muted);
+    transition: all var(--transition);
+  }
+  .step-badge.active  { background: var(--accent); color: #fff; }
+  .step-badge.done-ok { background: var(--success); color: #fff; }
+  .step-badge.done-fail { background: var(--danger); color: #fff; }
+
+  .instruction-text { flex: 1; }
+  .instruction-text h2 {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.2px;
+    margin-bottom: 3px;
+  }
+  .instruction-text p {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+
+  /* ── Progress bar ─────────────────────────────────────────────────────── */
+  .progress-wrap {
+    height: 3px;
+    background: var(--border);
+    border-radius: 99px;
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    width: 0%;
+    border-radius: 99px;
+    transition: width 0.1s linear;
+  }
+
+  /* ── Result overlay ───────────────────────────────────────────────────── */
+  #result-overlay {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: rgba(10,13,18,.92);
+    backdrop-filter: blur(4px);
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 16px;
+    z-index: 10;
+  }
+  #result-overlay.show { display: flex; }
+
+  .result-icon {
+    font-size: 52px;
+    animation: pop 0.4s cubic-bezier(0.34,1.56,0.64,1) both;
+  }
+
+  @keyframes pop {
+    from { transform: scale(0); opacity: 0; }
+    to   { transform: scale(1); opacity: 1; }
+  }
+
+  .result-title {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.5px;
+  }
+
+  .result-meta {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+    text-align: center;
+    line-height: 1.8;
+  }
+
+  .btn {
+    margin-top: 8px;
+    padding: 10px 28px;
+    border-radius: 8px;
+    border: none;
+    font-family: var(--font-ui);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    background: var(--accent);
+    color: #fff;
+    transition: opacity var(--transition), transform var(--transition);
+  }
+  .btn:hover { opacity: 0.85; transform: translateY(-1px); }
+  .btn.secondary {
+    background: var(--border);
+    color: var(--text);
+  }
+
+  /* ── Error message ────────────────────────────────────────────────────── */
+  .error-banner {
+    display: none;
+    padding: 10px 16px;
+    background: rgba(232,55,91,.12);
+    border: 1px solid rgba(232,55,91,.3);
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    color: var(--danger);
+  }
+  .error-banner.show { display: block; }
+
+  /* ── Camera permission screen ─────────────────────────────────────────── */
+  #perm-screen {
+    position: absolute;
+    inset: 0;
+    background: var(--panel);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 12px;
+    border-radius: var(--radius);
+    z-index: 5;
+  }
+  #perm-screen p { font-size: 13px; color: var(--muted); text-align: center; max-width: 220px; }
+  #perm-screen .icon { font-size: 36px; }
+</style>
+</head>
+<body>
+
+<div class="container">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="header-icon">🔐</div>
+    <div>
+      <h1>Проверка живости (Active Liveness)</h1>
+      <p>BIOMETRIC · ACTIVE ANTI-SPOOFING · ORB</p>
+    </div>
+  </div>
+
+  <!-- Status bar -->
+  <div class="status-bar">
+    <span class="dot connecting" id="ws-dot"></span>
+    <span id="ws-label">Подключение…</span>
+    <span style="margin-left:auto; color:var(--muted)" id="frame-counter">frame: 0</span>
+  </div>
+
+  <!-- Error banner -->
+  <div class="error-banner" id="error-banner"></div>
+
+  <!-- Video -->
+  <div class="video-wrapper" id="video-wrapper">
+    <div id="perm-screen">
+      <span class="icon">📷</span>
+      <p>Ожидание доступа к камере…</p>
+    </div>
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="overlay"></canvas>
+    <div class="hud" id="hud"></div>
+    <div id="result-overlay">
+      <span class="result-icon" id="result-icon">⏳</span>
+      <span class="result-title" id="result-title">Обработка…</span>
+      <div class="result-meta" id="result-meta"></div>
+      <div style="display:flex;gap:10px;margin-top:8px">
+        <button class="btn secondary" onclick="retryLiveness()">Повторить</button>
+        <button class="btn" id="continue-btn" onclick="continueFn()" style="display:none">Продолжить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Instruction card -->
+  <div class="instruction-card" id="instr-card">
+    <div class="step-badge" id="step-badge">1</div>
+    <div class="instruction-text">
+      <h2 id="instr-title">Ожидание подключения…</h2>
+      <p id="instr-desc">Пожалуйста, подождите, идёт инициализация камеры.</p>
+    </div>
+  </div>
+
+  <!-- Progress bar -->
+  <div class="progress-wrap">
+    <div class="progress-fill" id="progress-fill"></div>
+  </div>
+
+</div>
+
+<!-- Hidden canvas for frame capture (NOT mirrored) -->
+<canvas id="capture-canvas" style="display:none"></canvas>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════════
+//  State
+// ═══════════════════════════════════════════════════════════════════════════
+const STATE_BOX1       = 0;
+const STATE_BOX2       = 1;
+const STATE_PROCESSING = 2;
+const STATE_DONE       = 3;
+
+let socket        = null;
+let videoStream   = null;
+let sendTimer     = null;
+let currentState  = STATE_BOX1;
+let boxData       = null;       // { box1:[x,y,w,h], box2:[x,y,w,h] }
+let frameSize     = null;       // { w, h }
+let frameCount    = 0;
+let livenessResult = null;
+
+// DOM refs
+const video        = document.getElementById('video');
+const overlay      = document.getElementById('overlay');
+const captureCanvas = document.getElementById('capture-canvas');
+const captureCtx   = captureCanvas.getContext('2d');
+const overlayCtx   = overlay.getContext('2d');
+const permScreen   = document.getElementById('perm-screen');
+const wsDot        = document.getElementById('ws-dot');
+const wsLabel      = document.getElementById('ws-label');
+const frameCounter = document.getElementById('frame-counter');
+const instrCard    = document.getElementById('instr-card');
+const instrTitle   = document.getElementById('instr-title');
+const instrDesc    = document.getElementById('instr-desc');
+const stepBadge    = document.getElementById('step-badge');
+const progressFill = document.getElementById('progress-fill');
+const resultOverlay = document.getElementById('result-overlay');
+const resultIcon   = document.getElementById('result-icon');
+const resultTitle  = document.getElementById('result-title');
+const resultMeta   = document.getElementById('result-meta');
+const errorBanner  = document.getElementById('error-banner');
+const continuBtn   = document.getElementById('continue-btn');
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Boot
+// ═══════════════════════════════════════════════════════════════════════════
+(async function boot() {
+  await startCamera();
+  connectWebSocket();
+})();
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Camera
+// ═══════════════════════════════════════════════════════════════════════════
+async function startCamera() {
+  try {
+    videoStream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+      audio: false,
+    });
+    video.srcObject = videoStream;
+    await video.play();
+    permScreen.style.display = 'none';
+
+    // Sync overlay canvas to actual video dimensions
+    video.addEventListener('loadedmetadata', syncCanvasSize);
+    syncCanvasSize();
+  } catch (err) {
+    showError('Нет доступа к камере: ' + err.message);
+    instrTitle.textContent = 'Ошибка камеры';
+    instrDesc.textContent  = 'Пожалуйста, разрешите доступ к камере в настройках браузера.';
+  }
+}
+
+function syncCanvasSize() {
+  const rect = video.getBoundingClientRect();
+  // The canvas must match the displayed video size (CSS size)
+  overlay.width  = video.videoWidth  || rect.width;
+  overlay.height = video.videoHeight || rect.height;
+  captureCanvas.width  = video.videoWidth  || rect.width;
+  captureCanvas.height = video.videoHeight || rect.height;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  WebSocket
+// ═══════════════════════════════════════════════════════════════════════════
+function connectWebSocket() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  socket = new WebSocket(`${proto}://${location.host}/ws/liveness/`);
+
+  socket.onopen = () => {
+    setWsStatus('active', 'Соединение установлено');
+    startSendingFrames();
+  };
+
+  socket.onclose = (e) => {
+    setWsStatus('error', `Соединение закрыто (${e.code})`);
+    stopSendingFrames();
+  };
+
+  socket.onerror = () => {
+    setWsStatus('error', 'Ошибка соединения');
+  };
+
+  socket.onmessage = (e) => {
+    try {
+      handleMessage(JSON.parse(e.data));
+    } catch (err) {
+      console.error('Message parse error:', err);
+    }
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Frame sending — 10 fps
+// ═══════════════════════════════════════════════════════════════════════════
+function startSendingFrames() {
+  stopSendingFrames();
+  sendTimer = setInterval(sendFrame, 100);
+}
+
+function stopSendingFrames() {
+  if (sendTimer) { clearInterval(sendTimer); sendTimer = null; }
+}
+
+function sendFrame() {
+  if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  if (!video.videoWidth) return;
+
+  // Capture raw (non-mirrored) frame for backend
+  captureCtx.save();
+  captureCtx.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
+  captureCtx.restore();
+
+  const b64 = captureCanvas.toDataURL('image/jpeg', 0.75);
+  socket.send(JSON.stringify({ type: 'frame', frame: b64 }));
+  frameCount++;
+  frameCounter.textContent = `frame: ${frameCount}`;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Message handler
+// ═══════════════════════════════════════════════════════════════════════════
+function handleMessage(msg) {
+  if (msg.type === 'error') {
+    showError(msg.message);
+    return;
+  }
+  if (msg.type === 'pong') return;
+  if (msg.type === 'ready') {
+    wsLabel.textContent = `Готово · детектор: ${msg.backend || 'ok'}`;
+    return;
+  }
+
+  // ── State update ─────────────────────────────────────────────────────────
+  currentState = msg.state;
+  if (msg.boxes)      boxData   = msg.boxes;
+  if (msg.frame_size) frameSize = msg.frame_size;
+
+  updateInstruction(msg);
+  drawOverlay(msg);
+
+  if (msg.liveness_result !== null && msg.liveness_result !== undefined) {
+    stopSendingFrames();
+    showResult(msg.liveness_result);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  UI: instruction card
+// ═══════════════════════════════════════════════════════════════════════════
+const INSTRUCTIONS = {
+  box1: {
+    title: 'Поднесите лицо к маленькому квадрату',
+    desc:  'Расположите лицо так, чтобы оно вошло в квадрат. Удерживайте 1–2 секунды.',
+    step:  '1',
+  },
+  box2: {
+    title: 'Подойдите ближе — войдите в большой квадрат',
+    desc:  'Сдвиньтесь вперёд к камере, пока ваше лицо не заполнит больший квадрат.',
+    step:  '2',
+  },
+  done: {
+    title: 'Обработка данных…',
+    desc:  'Анализ биометрических характеристик.',
+    step:  '✓',
+  },
+};
+
+function updateInstruction(msg) {
+  const key  = msg.instruction || 'box1';
+  const info = INSTRUCTIONS[key] || INSTRUCTIONS.box1;
+
+  instrTitle.textContent = info.title;
+  instrDesc.textContent  = info.desc;
+  stepBadge.textContent  = info.step;
+
+  instrCard.className  = 'instruction-card active';
+  stepBadge.className  = 'step-badge active';
+
+  // Progress bar
+  progressFill.style.width = (msg.stable_progress || 0) + '%';
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Overlay drawing
+// ═══════════════════════════════════════════════════════════════════════════
+function drawOverlay(msg) {
+  if (!boxData) return;
+
+  const W = overlay.width;
+  const H = overlay.height;
+  overlayCtx.clearRect(0, 0, W, H);
+
+  // Determine which box to highlight
+  const isBox1 = (currentState === STATE_BOX1);
+  const activeBox = isBox1 ? boxData.box1 : boxData.box2;
+  const idleBox   = isBox1 ? boxData.box2 : boxData.box1;
+
+  // Scale boxes from native video coords to canvas coords
+  // (they should be the same if canvas matches video, but guard anyway)
+  const scaleX = W / (frameSize ? frameSize.w : W);
+  const scaleY = H / (frameSize ? frameSize.h : H);
+
+  // Since video is CSS-mirrored, we need to mirror box X coords for display:
+  // mirror_x = (W/scaleX) - box_x - box_w  → then scale back
+  const mirrorBox = ([bx, by, bw, bh]) => {
+    const nativeW = frameSize ? frameSize.w : W;
+    const mx = nativeW - bx - bw;
+    return [mx * scaleX, by * scaleY, bw * scaleX, bh * scaleY];
+  };
+
+  const progress = (msg.stable_progress || 0) / 100;
+  const faceIn   = msg.face_detected && progress > 0;
+
+  // Draw idle box (dimmed)
+  if (currentState !== STATE_DONE) {
+    drawBox(overlayCtx, mirrorBox(idleBox), 'rgba(255,255,255,0.15)', false, 0);
+  }
+
+  // Draw active box
+  if (currentState === STATE_BOX1 || currentState === STATE_BOX2) {
+    const r = Math.round(255 * (1 - progress));
+    const g = Math.round(220 * progress + 100 * (1 - progress));
+    const b = Math.round(246 * (1 - progress));
+    const color = `rgb(${r},${g},${b})`;
+    drawBox(overlayCtx, mirrorBox(activeBox), color, true, progress);
+
+    // Scanning animation line inside box if face is detected
+    if (faceIn) {
+      drawScanLine(overlayCtx, mirrorBox(activeBox), progress);
+    }
+  }
+}
+
+function drawBox(ctx, [x, y, w, h], color, corners, progress) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth   = 2;
+  ctx.globalAlpha = corners ? 0.9 : 0.3;
+  ctx.setLineDash(corners ? [8, 5] : [4, 4]);
+  ctx.strokeRect(x, y, w, h);
+  ctx.restore();
+
+  if (!corners) return;
+
+  // Corner brackets
+  const C = Math.min(w, h) * 0.18;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth   = 3.5;
+  ctx.lineCap     = 'round';
+  ctx.globalAlpha = 0.95;
+  ctx.setLineDash([]);
+
+  const corners4 = [
+    [[x, y + C], [x, y], [x + C, y]],           // TL
+    [[x + w - C, y], [x + w, y], [x + w, y + C]], // TR
+    [[x, y + h - C], [x, y + h], [x + C, y + h]], // BL
+    [[x + w - C, y + h], [x + w, y + h], [x + w, y + h - C]], // BR
+  ];
+  for (const pts of corners4) {
+    ctx.beginPath();
+    ctx.moveTo(...pts[0]);
+    ctx.lineTo(...pts[1]);
+    ctx.lineTo(...pts[2]);
+    ctx.stroke();
+  }
+
+  // Progress fill at bottom
+  if (progress > 0) {
+    const barH = 3;
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.7;
+    const grad = ctx.createLinearGradient(x, 0, x + w, 0);
+    grad.addColorStop(0, 'rgba(45,124,246,0)');
+    grad.addColorStop(0.5, color);
+    grad.addColorStop(1, 'rgba(0,229,176,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y + h + 4, w * progress, barH);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawScanLine(ctx, [x, y, w, h], progress) {
+  const lineY = y + (h * ((Date.now() % 1800) / 1800));
+  const grad  = ctx.createLinearGradient(x, lineY - 6, x, lineY + 6);
+  grad.addColorStop(0, 'rgba(0,229,176,0)');
+  grad.addColorStop(0.5, 'rgba(0,229,176,0.4)');
+  grad.addColorStop(1, 'rgba(0,229,176,0)');
+  ctx.save();
+  ctx.fillStyle = grad;
+  ctx.globalAlpha = 0.6;
+  ctx.fillRect(x, lineY - 6, w, 12);
+  ctx.restore();
+}
+
+// Animate scan line continuously
+(function animateScan() {
+  if (boxData && (currentState === STATE_BOX1 || currentState === STATE_BOX2)) {
+    // lightweight re-draw just to update scan line position
+    // (full draw happens on message receive, this just smooths the scan)
+  }
+  requestAnimationFrame(animateScan);
+})();
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Result
+// ═══════════════════════════════════════════════════════════════════════════
+function showResult(res) {
+  livenessResult = res;
+  resultOverlay.classList.add('show');
+
+  if (res.live) {
+    resultIcon.textContent  = '✅';
+    resultTitle.textContent = 'Лицо подтверждено';
+    resultTitle.style.color = 'var(--success)';
+    instrCard.className     = 'instruction-card success';
+    stepBadge.className     = 'step-badge done-ok';
+    stepBadge.textContent   = '✓';
+    continuBtn.style.display = '';
+  } else {
+    resultIcon.textContent  = '🚫';
+    resultTitle.textContent = 'Проверка не пройдена';
+    resultTitle.style.color = 'var(--danger)';
+    instrCard.className     = 'instruction-card fail';
+    stepBadge.className     = 'step-badge done-fail';
+    stepBadge.textContent   = '✗';
+  }
+
+  const parts = [];
+  if (res.reason && res.reason !== 'ok')
+    parts.push(`Причина: ${reasonText(res.reason)}`);
+  if (res.similarity !== null && res.similarity !== undefined)
+    parts.push(`Сходство ORB: ${(res.similarity * 100).toFixed(1)} %  (порог < 40 %)`);
+  if (res.good_matches !== undefined)
+    parts.push(`Совпадений: ${res.good_matches} / ${res.total_matches}`);
+  if (res.keypoints2 !== undefined)
+    parts.push(`Ключевых точек: ${res.keypoints2}`);
+
+  resultMeta.textContent = parts.join('\n');
+}
+
+function reasonText(reason) {
+  const map = {
+    low_keypoints:        'мало ключевых точек (плоская поверхность)',
+    insufficient_features: 'недостаточно данных',
+    no_matches:           'нет совпадений признаков',
+    matching_error:       'ошибка сравнения',
+    high_similarity:      'слишком высокое сходство (фото / экран)',
+  };
+  return map[reason] || reason;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Controls
+// ═══════════════════════════════════════════════════════════════════════════
+function retryLiveness() {
+  resultOverlay.classList.remove('show');
+  livenessResult = null;
+  currentState   = STATE_BOX1;
+  frameCount     = 0;
+  progressFill.style.width = '0%';
+  instrCard.className = 'instruction-card';
+  stepBadge.className = 'step-badge';
+
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: 'reset' }));
+    startSendingFrames();
+  } else {
+    connectWebSocket();
+  }
+}
+
+// Override this function in your project to handle a passed liveness check
+function continueFn() {
+  // e.g. window.location.href = '/next-step/';
+  console.log('Liveness passed — continue', livenessResult);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Helpers
+// ═══════════════════════════════════════════════════════════════════════════
+function setWsStatus(status, label) {
+  wsDot.className = 'dot ' + status;
+  wsLabel.textContent = label;
+}
+
+function showError(msg) {
+  errorBanner.textContent = msg;
+  errorBanner.classList.add('show');
+  setTimeout(() => errorBanner.classList.remove('show'), 6000);
+}
+</script>
+</body>
+</html>
